@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Järnkoll</string>
+    <string name="title_activity_main">Järnkoll</string>
+    <string name="package_name">se.jarnkoll.app</string>
+    <string name="custom_url_scheme">se.jarnkoll.app</string>
+</resources>

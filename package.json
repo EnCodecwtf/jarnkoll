@@ -1,0 +1,21 @@
+{
+  "name": "jarnkoll",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Järnkoll – 5x5-styrketräning med automatisk progression, vilotimer och kroppslogg.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node test/logic.test.mjs && node test/scale.test.mjs",
+    "android": "npm run build && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.1",
+    "@capgo/capacitor-health": "^8.13.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}
