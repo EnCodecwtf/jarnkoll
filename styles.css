@@ -200,3 +200,11 @@ input[hidden] { display: none !important; }
 .set { width: auto; height: auto; aspect-ratio: 1; }
 .ex.acc .sets { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 details summary { cursor: pointer; color: var(--info); margin: 8px 0; }
+.bar { height: 10px; background: var(--card2); border-radius: 99px; overflow: hidden; margin: 6px 0 10px; }
+.bar div { height: 100%; background: var(--accent); border-radius: 99px; transition: width .4s; }
+.walk-live { font-size: 2rem; font-weight: 800; text-align: center; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+.walk-live small { display: block; font-size: .85rem; font-weight: 500; color: var(--muted); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 64px; margin-top: 10px; }
+.wd { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; font-size: .7rem; color: var(--muted); }
+.wd i { display: block; width: 100%; max-width: 22px; background: var(--line); border-radius: 4px; }
+.wd.ok i { background: var(--ok); }

@@ -1,5 +1,5 @@
 // Offline: cacha appens filer, nätet först så uppdateringar slår igenom.
-const CACHE = 'jarnkoll-v2';
+const CACHE = 'jarnkoll-v3';
 const FILES = ['./', 'index.html', 'styles.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/scale.js', 'js/native.js', 'js/vendor/capacitor-core.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

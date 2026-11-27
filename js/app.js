@@ -1,10 +1,10 @@
 import {
   MAIN, ACC, SCHEMES, WORKOUTS, DAY_NAMES, defaultSettings, computeState, accState, buildWorkout, nextType,
   warmups, platesPerSide, restFor, fmtKg, e1rm, finished, volume, dailyWeights, trend, weeklyRate, checks,
-  nextDay, uid, toCSV, dayKey, entrySuccess, roundTo,
+  nextDay, uid, toCSV, dayKey, entrySuccess, roundTo, walkStepsOn,
 } from './logic.js';
 import { scanSupport, startScan } from './scale.js';
-import { isNative, lastError, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest } from './native.js';
+import { isNative, lastError, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest, stepsAvailable, walkStart, walkStop, walkStatus, walkClearFinished, healthStepsToday } from './native.js';
 import { loadData, saveData, putPhoto, deletePhoto, allPhotos, clearAll, requestPersist } from './db.js';
 
 // ---------------------------------------------------------------- state
@@ -16,7 +16,7 @@ let ui = { cues: {}, picker: null, histMonth: null, progLift: 'squat', compare: 
 const $app = document.getElementById('app');
 
 const blank = () => ({
-  version: 1, settings: defaultSettings(), workouts: [], weights: [], measures: [], manual: {}, active: null, timer: null,
+  version: 1, settings: defaultSettings(), workouts: [], weights: [], measures: [], walks: [], manual: {}, active: null, timer: null,
   meta: { onboarded: false, lastBackup: null, created: new Date().toISOString() },
 });
 
@@ -197,9 +197,68 @@ function renderToday() {
       <button class="btn primary big" data-act="start">Starta pass ${type}</button>
       ${last ? `<p class="muted small center">Senast: ${fmtDate(last.finishedAt)} · pass ${last.type}</p>` : '<p class="muted small center">Ditt första pass! Lär dig rörelserna med lätt vikt.</p>'}
     </section>` : ''}
+    ${renderWalk()}
     ${cs.length ? `<h3 class="sect">Koll – så du inte missar något</h3>${cs.map(renderCheck).join('')}` : `<section class="card soft"><p>✓ Allt under kontroll. Inget att tänka på just nu.</p></section>`}
     ${renderMiniStats(f)}
   </main>`;
+}
+
+function renderWalk() {
+  const s = data.settings;
+  const goal = s.stepGoal || 10000;
+  const w = ui.walk || {};
+  const done = walkStepsOn(data.walks) + (w.running ? w.steps || 0 : 0);
+  const pct = Math.min(100, Math.round(done / goal * 100));
+  const left = Math.max(0, goal - done);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(Date.now() - (6 - i) * 864e5);
+    const n = walkStepsOn(data.walks, dayKey(d)) + (i === 6 && w.running ? w.steps || 0 : 0);
+    return `<div class="wd ${n >= goal ? 'ok' : ''}" title="${n} steg"><i style="height:${Math.max(4, Math.min(100, n / goal * 100))}%"></i><span>${DAY_NAMES[d.getDay()].slice(0, 2)}</span></div>`;
+  }).join('');
+  const fmtN = n => n.toLocaleString('sv-SE');
+  let btn;
+  if (!isNative) btn = `<p class="muted small">Promenadläget (räknar i fickan och säger till var ${fmtN(s.stepEvery)}:e steg) finns i Android-appen.</p>`;
+  else if (w.running) btn = `<p class="walk-live">${fmtN(w.steps || 0)} <small>steg denna promenad</small></p><button class="btn big" data-act="walk-stop">Avsluta promenaden</button>`;
+  else btn = `<button class="btn primary big" data-act="walk-start">🚶 Starta promenad</button>`;
+  return `<section class="card walk ${w.running ? 'accent' : ''}">
+    <div class="row"><h2>Promenad</h2><span class="pill">${done >= goal ? '✓ Mål nått' : fmtN(left) + ' kvar'}</span></div>
+    <p class="big">${fmtN(done)} <span class="muted small">/ ${fmtN(goal)} steg idag</span></p>
+    <div class="bar"><div style="width:${pct}%"></div></div>
+    ${btn}
+    <div class="week">${days}</div>
+    ${ui.hcSteps != null ? `<p class="muted small">Totalt idag enligt telefonen (inkl. jobb): ${fmtN(ui.hcSteps)} steg</p>` : ''}
+  </section>`;
+}
+
+async function pollWalk() {
+  if (!isNative || document.hidden) return;
+  const st = await walkStatus();
+  if (!st) return;
+  let changed = false;
+  if (st.finished && st.finished.length) {
+    for (const f of st.finished) {
+      if (!data.walks.some(x => x.start === new Date(f.start).toISOString())) {
+        data.walks.push({ id: uid(), start: new Date(f.start).toISOString(), end: new Date(f.end).toISOString(), steps: f.steps });
+        changed = true;
+      }
+    }
+    await walkClearFinished();
+    save();
+  }
+  const prev = ui.walk || {};
+  ui.walk = { running: st.running, steps: st.steps, startedAt: st.startedAt };
+  if (changed || prev.running !== st.running) { if (view === 'today') render(); return; }
+  if (st.running && prev.steps !== st.steps && view === 'today') {
+    // uppdatera bara siffrorna utan att rita om hela sidan
+    const card = document.querySelector('.card.walk');
+    if (card) card.outerHTML = renderWalk();
+  }
+}
+
+async function refreshSteps() {
+  if (!isNative) return;
+  const n = await healthStepsToday();
+  if (n != null && n !== ui.hcSteps) { ui.hcSteps = n; if (view === 'today') render(); }
 }
 
 function renderCheck(c) {
@@ -597,7 +656,7 @@ function renderHealth() {
   return `<section class="card ${st === 'ok' ? '' : 'accent'}">
     <h3>Automatisk vägning</h3>
     ${st === 'ok' ? `<p class="small">✓ Kopplad till Health Connect. Kliv på vågen – vikten dyker upp här av sig själv${last ? ` (senast hämtat ${last})` : ''}.</p>
-      <button class="btn" data-act="health-sync">Hämta nu</button> <button class="btn ghost" data-act="health-settings">Behörigheter</button>` :
+      <button class="btn" data-act="health-sync">Hämta nu</button> <button class="btn ghost" data-act="health-connect">Tillåt även steg</button> <button class="btn ghost" data-act="health-settings">Behörigheter</button>` :
     st === 'unavailable' ? `<p class="small warn">Health Connect kunde inte nås. Finns det inte på telefonen: installera <b>Health Connect</b> från Play Butik (ingår från Android 14).</p><button class="btn" data-act="health-sync">Försök igen</button>` :
     st === 'checking' ? `<p class="muted small">Kontrollerar Health Connect…</p>` :
     `<p class="small">Låt Järnkoll läsa <b>vikt och fettprocent</b> från Health Connect. Inget skrivs tillbaka och inget lämnar telefonen.</p>
@@ -700,6 +759,15 @@ function renderSettings() {
       <h3>Schema</h3>
       <div class="days">${days.map(d => `<button data-act="day" data-v="${d}" class="${s.days.includes(d) ? 'on' : ''}">${DAY_NAMES[d].slice(0, 3)}</button>`).join('')}</div>
       <label>Mål<select data-set="goal">${[['strength', 'Bli starkare'], ['gain', 'Bygga muskler'], ['lose', 'Gå ner i vikt']].map(([v, l]) => `<option value="${v}" ${s.goal === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </section>
+    <section class="card">
+      <h3>Promenad</h3>
+      <div class="grid2">
+        <label>Dagsmål (steg)<input inputmode="numeric" data-setn="stepGoal" value="${s.stepGoal}"></label>
+        <label>Säg till var … steg<input inputmode="numeric" data-setn="stepEvery" value="${s.stepEvery}"></label>
+      </div>
+      <label class="switch"><input type="checkbox" data-setb="stepVoice" ${s.stepVoice ? 'checked' : ''}><span>Rösten säger antal steg (annars bara vibration)</span></label>
+      <p class="muted small">Målet räknar stegen från dina promenader – det du gör med flit utöver jobb och vardag.</p>
     </section>
     <section class="card">
       <h3>Vilotimer</h3>
@@ -955,6 +1023,16 @@ const handlers = {
   'health-connect': async () => { try { await healthConnect(); } catch { /* */ } await syncHealth(true); render(); },
   'health-sync': () => syncHealth(true),
   'health-settings': () => openHealthSettings(),
+  'walk-start': async () => {
+    const s = data.settings;
+    try {
+      await walkStart({ goal: s.stepGoal || 10000, every: s.stepEvery || 1000, voice: !!s.stepVoice, baseToday: walkStepsOn(data.walks) });
+      ui.walk = { running: true, steps: 0, startedAt: Date.now() };
+      toast('Promenad startad – stoppa telefonen i fickan');
+      render();
+    } catch (e) { toast(e.message || 'Kunde inte starta'); }
+  },
+  'walk-stop': async () => { await walkStop(); setTimeout(pollWalk, 600); toast('Promenad sparad'); },
   'scale-stop': () => { if (ui.scaleStop) ui.scaleStop(); ui.scaleStop = null; ui.scale = null; render(); },
   notif: async () => {
     if (isNative) { const ok = await notifPermission(); return toast(ok ? 'Notiser på' : 'Notiser nekade – ändra i Androids inställningar'); }
@@ -1087,7 +1165,7 @@ async function shrink(file) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && data) syncHealth();
+  if (!document.hidden && data) { syncHealth(); pollWalk(); refreshSteps(); }
   if (!document.hidden && data?.active) { keepAwake(true); updateTimer(); }
 });
 
@@ -1101,6 +1179,7 @@ async function boot() {
   if (data.active) keepAwake(true);
   tick = setInterval(updateTimer, 250);
   syncHealth();
+  if (isNative) { setInterval(pollWalk, 2000); pollWalk(); refreshSteps(); setInterval(refreshSteps, 5 * 60000); }
   if (!isNative && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();

@@ -60,6 +60,9 @@ export function defaultSettings() {
     scaleMac: '',
     scaleKey: '',
     scaleAuto: true,
+    stepGoal: 10000,
+    stepEvery: 1000,
+    stepVoice: true,
   };
 }
 
@@ -380,4 +383,9 @@ export function toCSV(workouts) {
     const s = String(c);
     return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }).join(',')).join('\n');
+}
+
+// --- Steg ---------------------------------------------------------------
+export function walkStepsOn(walks, day = dayKey(new Date())) {
+  return walks.filter(w => dayKey(w.start) === day).reduce((a, w) => a + (w.steps || 0), 0);
 }
