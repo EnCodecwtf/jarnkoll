@@ -103,16 +103,19 @@ export function computeState(settings, workouts, manual = {}) {
   const state = {};
   for (const id of Object.keys(MAIN)) {
     const ls = settings.lifts[id];
-    state[id] = { weight: ls.start, fails: 0, deloads: 0, lastDeloadAt: null, sessions: 0, lastAt: null, lastSuccess: null, best: 0, bestE1rm: 0 };
+    state[id] = { weight: ls.start, fails: 0, deloads: 0, lastDeloadAt: null, sessions: 0, lastAt: null, lastSuccess: null, best: 0, bestE1rm: 0, scheme: null };
   }
   for (const w of finished(workouts)) {
     for (const e of w.exercises) {
       if (e.kind !== 'main' || e.skipped) continue;
       const st = state[e.id];
       if (!st) continue;
-      const m = manual[e.id];
-      // manuella ändringar som gjordes före passet påverkar inte – vikten i passet är facit
+      // vikten i passet är facit; manuella ändringar före passet påverkar inte
       const inc = settings.lifts[e.id].inc;
+      // nytt upplägg (t.ex. 5x5 -> 3x5): börja räkna missar och sänkningar från noll
+      const scheme = `${e.sets.length}x${e.sets[0]?.target ?? 5}`;
+      if (st.scheme && st.scheme !== scheme) { st.deloads = 0; st.fails = 0; }
+      st.scheme = scheme;
       const ok = entrySuccess(e);
       st.sessions++;
       st.lastAt = w.finishedAt;
@@ -139,7 +142,6 @@ export function computeState(settings, workouts, manual = {}) {
           st.weight = e.weight;
         }
       }
-      void m;
     }
   }
   // manuella överstyrningar efter senaste passet för lyftet
@@ -325,7 +327,7 @@ export function checks({ settings, workouts, manual, weights, measures, photos, 
   }
 
   // Stagnation + vikt: frågande, aldrig dömande.
-  const stalled = Object.keys(MAIN).filter(id => state[id].fails >= 1 || (state[id].lastDeloadAt && now - new Date(state[id].lastDeloadAt) < 21 * 864e5));
+  const stalled = Object.keys(MAIN).filter(id => state[id].fails >= 2 || (state[id].lastDeloadAt && now - new Date(state[id].lastDeloadAt) < 21 * 864e5));
   if (stalled.length >= 2) {
     const tr = trend(dailyWeights(weights));
     const rate = weeklyRate(tr, now, 3);
@@ -388,4 +390,33 @@ export function toCSV(workouts) {
 // --- Steg ---------------------------------------------------------------
 export function walkStepsOn(walks, day = dayKey(new Date())) {
   return walks.filter(w => dayKey(w.start) === day).reduce((a, w) => a + (w.steps || 0), 0);
+}
+
+// --- Datamigrering --------------------------------------------------------
+// Varje gång datans form ändras: höj DATA_VERSION och lägg till ett steg nedan.
+export const DATA_VERSION = 2;
+
+export function blankData() {
+  return {
+    version: DATA_VERSION, settings: defaultSettings(), workouts: [], weights: [], measures: [], walks: [], manual: {}, active: null, timer: null,
+    meta: { onboarded: false, lastBackup: null, created: new Date().toISOString(), savedAt: null },
+  };
+}
+
+export function migrateData(input) {
+  if (!input || typeof input !== 'object' || !Array.isArray(input.workouts)) throw new Error('Okänt dataformat');
+  const d = JSON.parse(JSON.stringify(input));
+  let v = Number(d.version) || 1;
+  if (v > DATA_VERSION) throw new Error('Datan kommer från en nyare version av Järnkoll – uppdatera appen först.');
+  // v1 -> v2: promenader och sparad-tidsstämpel
+  if (v < 2) { d.walks = Array.isArray(d.walks) ? d.walks : []; v = 2; }
+  // Fyll på nya inställningar med standardvärden utan att röra befintliga
+  const b = blankData();
+  const out = { ...b, ...d, settings: { ...b.settings, ...(d.settings || {}) }, meta: { ...b.meta, ...(d.meta || {}) } };
+  out.settings.lifts = { ...b.settings.lifts, ...(d.settings?.lifts || {}) };
+  for (const id of Object.keys(b.settings.lifts)) out.settings.lifts[id] = { ...b.settings.lifts[id], ...out.settings.lifts[id] };
+  out.settings.rest = { ...b.settings.rest, ...(d.settings?.rest || {}) };
+  for (const k of ['workouts', 'weights', 'measures', 'walks']) if (!Array.isArray(out[k])) out[k] = [];
+  out.version = DATA_VERSION;
+  return out;
 }

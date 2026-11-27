@@ -79,3 +79,52 @@ console.log('✓ koll-listan:', ids.join(', '));
 // CSV
 const csv = L.toCSV(W); assert.ok(csv.split('\n').length > 50 && csv.includes('Knäböj'));
 console.log('✓ CSV', csv.split('\n').length, 'rader');
+
+// Byte av upplägg nollställer sänkningsräkningen
+{
+  const s2 = L.defaultSettings();
+  const W2 = []; let t2 = new Date('2027-01-01T17:00:00');
+  const run = (fail) => { const w = L.buildWorkout(s2, W2, {}, L.nextType(W2), t2); for (const e of w.exercises) for (const x of e.sets) x.reps = (e.id === 'squat' && fail) ? 2 : x.target; t2 = new Date(t2.getTime() + 2 * 864e5); w.finishedAt = t2.toISOString(); W2.push(w); };
+  for (let i = 0; i < 6; i++) run(true); // två sänkningar på 5x5
+  assert.equal(L.computeState(s2, W2).squat.deloads, 2);
+  s2.lifts.squat.scheme = '3x5';
+  for (let i = 0; i < 3; i++) run(true); // en sänkning på 3x5
+  const st2 = L.computeState(s2, W2).squat;
+  assert.equal(st2.deloads, 1, 'räknas om från noll efter byte');
+  const ids2 = L.checks({ settings: s2, workouts: W2, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t2 }).map(c => c.id);
+  assert.ok(!ids2.includes('scheme3-squat'), 'föreslår inte 3x3 efter bara en sänkning på 3x5');
+  console.log('✓ byte av upplägg nollställer sänkningar');
+}
+
+// Stagnation kräver minst 2 missar i rad på minst 2 lyft
+{
+  const s3 = L.defaultSettings();
+  const W3 = []; let t3 = new Date('2027-02-01T17:00:00');
+  const run = (fail) => { const w = L.buildWorkout(s3, W3, {}, 'A', t3); for (const e of w.exercises) for (const x of e.sets) x.reps = (fail.includes(e.id)) ? 3 : x.target; t3 = new Date(t3.getTime() + 2 * 864e5); w.finishedAt = t3.toISOString(); W3.push(w); };
+  run(['squat', 'bench']);
+  let ids = L.checks({ settings: s3, workouts: W3, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t3 }).map(c => c.id);
+  assert.ok(!ids.includes('stall'), 'en miss är inte stagnation');
+  run(['squat', 'bench']);
+  ids = L.checks({ settings: s3, workouts: W3, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t3 }).map(c => c.id);
+  assert.ok(ids.includes('stall'), 'två missar i rad på två lyft är stagnation');
+  console.log('✓ stagnation kräver 2 missar i rad');
+}
+
+// Migrering av gammal data (v1 utan promenader, ofullständiga inställningar)
+{
+  const old = { version: 1, settings: { bar: 15, lifts: { squat: { scheme: '3x5' } } }, workouts: W.slice(0, 2), weights: [{ date: '2026-11-27', kg: 80 }], measures: [], manual: {}, meta: { onboarded: true } };
+  const m = L.migrateData(old);
+  assert.equal(m.version, L.DATA_VERSION);
+  assert.deepEqual(m.walks, []);
+  assert.equal(m.settings.bar, 15);
+  assert.equal(m.settings.lifts.squat.scheme, '3x5');
+  assert.equal(m.settings.lifts.squat.inc, 2.5, 'saknade fält fylls i');
+  assert.equal(m.settings.stepGoal, 10000);
+  assert.equal(m.workouts.length, 2);
+  assert.equal(m.meta.onboarded, true);
+  assert.throws(() => L.migrateData({ version: 99, workouts: [] }), /nyare version/);
+  assert.throws(() => L.migrateData({ foo: 1 }), /Okänt/);
+  // migrering ändrar inte originalet
+  assert.equal(old.walks, undefined);
+  console.log('✓ migrering v1 -> v' + L.DATA_VERSION);
+}

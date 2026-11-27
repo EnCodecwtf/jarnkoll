@@ -208,3 +208,4 @@ details summary { cursor: pointer; color: var(--info); margin: 8px 0; }
 .wd { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; font-size: .7rem; color: var(--muted); }
 .wd i { display: block; width: 100%; max-width: 22px; background: var(--line); border-radius: 4px; }
 .wd.ok i { background: var(--ok); }
+.save-banner { position: sticky; top: 0; z-index: 60; background: var(--fail); color: #fff; padding: 10px 16px; font-weight: 600; font-size: .9rem; }

@@ -17,20 +17,21 @@ android {
         }
     }
     signingConfigs {
-        // Fast nyckel så att nya versioner kan installeras ovanpå de gamla.
+        // Nyckeln finns bara som hemlighet i GitHub (JK_KEYSTORE_BASE64 / JK_KEYSTORE_PASSWORD)
+        // och skrivs till disk under bygget. Den ligger aldrig i repot.
         jarnkoll {
-            storeFile file("jarnkoll.keystore")
-            storePassword "jarnkoll"
-            keyAlias "jarnkoll"
-            keyPassword "jarnkoll"
+            def ks = System.getenv("JK_KEYSTORE_PATH")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("JK_KEYSTORE_PASSWORD")
+                keyAlias "jarnkoll"
+                keyPassword System.getenv("JK_KEYSTORE_PASSWORD")
+            }
         }
     }
     buildTypes {
-        debug {
-            signingConfig signingConfigs.jarnkoll
-        }
         release {
-            signingConfig signingConfigs.jarnkoll
+            signingConfig System.getenv("JK_KEYSTORE_PATH") ? signingConfigs.jarnkoll : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

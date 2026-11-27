@@ -1,11 +1,11 @@
 import {
   MAIN, ACC, SCHEMES, WORKOUTS, DAY_NAMES, defaultSettings, computeState, accState, buildWorkout, nextType,
   warmups, platesPerSide, restFor, fmtKg, e1rm, finished, volume, dailyWeights, trend, weeklyRate, checks,
-  nextDay, uid, toCSV, dayKey, entrySuccess, roundTo, walkStepsOn,
+  nextDay, uid, toCSV, dayKey, entrySuccess, roundTo, walkStepsOn, blankData, migrateData,
 } from './logic.js';
 import { scanSupport, startScan } from './scale.js';
 import { isNative, lastError, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest, stepsAvailable, walkStart, walkStop, walkStatus, walkClearFinished, healthStepsToday } from './native.js';
-import { loadData, saveData, putPhoto, deletePhoto, allPhotos, clearAll, requestPersist } from './db.js';
+import { loadData, saveData, putPhoto, deletePhoto, allPhotos, clearAll, requestPersist, addSnapshot, listSnapshots, getSnapshot } from './db.js';
 
 // ---------------------------------------------------------------- state
 let data = null;
@@ -15,10 +15,7 @@ let param = null;
 let ui = { cues: {}, picker: null, histMonth: null, progLift: 'squat', compare: [], modal: null };
 const $app = document.getElementById('app');
 
-const blank = () => ({
-  version: 1, settings: defaultSettings(), workouts: [], weights: [], measures: [], walks: [], manual: {}, active: null, timer: null,
-  meta: { onboarded: false, lastBackup: null, created: new Date().toISOString() },
-});
+const blank = () => blankData();
 
 function liftName(id) {
   if (id === 'row' && data.settings.rowVariant === 'supported') return 'Rodd med stöd';
@@ -31,11 +28,33 @@ const fmtDateLong = d => new Date(d).toLocaleDateString('sv-SE', { weekday: 'lon
 const fmtTime = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 let saveT = null;
+async function persist() {
+  data.meta.savedAt = new Date().toISOString();
+  try {
+    const where = await saveData(data);
+    const warn = where === 'reserv' ? 'Databasen svarar inte – sparat i en nödkopia. Exportera en backup så snart du kan.' : null;
+    if (warn !== ui.saveError) { ui.saveError = warn; paintSaveBanner(); }
+  } catch (e) {
+    ui.saveError = 'SPARAS INTE! ' + e.message + ' Exportera en backup direkt under Inställningar.';
+    paintSaveBanner();
+  }
+}
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => saveData(data), 150);
+  saveT = setTimeout(persist, 150);
 }
-function saveNow() { clearTimeout(saveT); return saveData(data); }
+function saveNow() { clearTimeout(saveT); return persist(); }
+
+function paintSaveBanner() {
+  let b = document.getElementById('save-banner');
+  if (!ui.saveError) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'save-banner'; b.className = 'save-banner'; document.body.prepend(b); }
+  b.textContent = '⚠ ' + ui.saveError;
+}
+
+async function snapshot(reason) {
+  try { await addSnapshot(data, reason); data.meta.lastSnapshot = new Date().toISOString(); save(); } catch { /* ögonblicksbild är en bonus */ }
+}
 
 function go(v, p = null) {
   if (v !== 'body' && ui.scaleStop) { ui.scaleStop(); ui.scaleStop = null; ui.scale = null; }
@@ -196,6 +215,7 @@ function renderToday() {
       <ul class="lifts">${list}${accList}</ul>
       <button class="btn primary big" data-act="start">Starta pass ${type}</button>
       ${last ? `<p class="muted small center">Senast: ${fmtDate(last.finishedAt)} · pass ${last.type}</p>` : '<p class="muted small center">Ditt första pass! Lär dig rörelserna med lätt vikt.</p>'}
+      ${f.length < 12 ? `<div class="first12"><div class="bar"><div style="width:${Math.round(f.length / 12 * 100)}%"></div></div><p class="small center">Pass <b>${f.length}</b> av 12 – första målet: en vana.</p></div>` : ''}
     </section>` : ''}
     ${renderWalk()}
     ${cs.length ? `<h3 class="sect">Koll – så du inte missar något</h3>${cs.map(renderCheck).join('')}` : `<section class="card soft"><p>✓ Allt under kontroll. Inget att tänka på just nu.</p></section>`}
@@ -803,6 +823,11 @@ function renderSettings() {
       <label class="btn">Återställ från backup<input type="file" accept="application/json,.json" id="import-in" hidden></label>
       <button class="btn danger ghost" data-act="wipe">Radera all data</button>
     </section>
+    <section class="card">
+      <h3>Automatiska säkerhetskopior</h3>
+      <p class="muted small">Appen sparar en kopia efter varje pass och en gång per dag (de 15 senaste). De ligger på telefonen – exportera ändå ibland ifall telefonen försvinner.</p>
+      <div id="snaps"><button class="btn" data-act="snaps">Visa kopior</button></div>
+    </section>
     <p class="muted small center">Järnkoll · inspirerad av 5x5-metoden · data stannar hos dig</p>
   </main>`;
 }
@@ -948,7 +973,7 @@ const handlers = {
     // manuella överstyrningar är förbrukade
     for (const e of w.exercises) if (e.kind === 'main') delete data.manual[e.id];
     data.active = null; data.timer = null; cancelRest();
-    saveNow(); keepAwake(false);
+    saveNow().then(() => snapshot('Efter pass ' + w.type)); keepAwake(false);
     go('summary', w.id);
   },
   discard: () => modal(`<h3>Avbryta passet?</h3><p>Inget från det här passet sparas.</p><button class="btn danger big" data-act="discard-ok">Ja, avbryt</button><button class="btn" data-act="modal-close">Nej, fortsätt</button>`),
@@ -1041,6 +1066,22 @@ const handlers = {
     toast(r === 'granted' ? 'Notiser på' : 'Notiser nekade');
   },
   micro: el => { if (el.checked) data.settings.plates[0.5] = 2; else delete data.settings.plates[0.5]; save(); render(); },
+  snaps: async () => {
+    const list = await listSnapshots();
+    const el = document.getElementById('snaps');
+    if (!el) return;
+    el.innerHTML = list.length ? `<table class="tbl">${list.map(x => `<tr><td>${new Date(x.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}</td><td class="muted small">${esc(x.reason || '')}</td><td>${x.workouts} pass</td><td><button class="link" data-act="snap-restore" data-at="${x.at}">Återställ</button></td></tr>`).join('')}</table>` : '<p class="muted">Inga kopior än.</p>';
+  },
+  'snap-restore': el => modal(`<h3>Återställ kopia?</h3><p>Datan ersätts med kopian från ${new Date(el.dataset.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}. Nuvarande data sparas först som en egen kopia.</p><button class="btn primary big" data-act="snap-restore-ok" data-at="${el.dataset.at}">Återställ</button><button class="btn" data-act="modal-close">Avbryt</button>`),
+  'snap-restore-ok': async el => {
+    try {
+      const d = await getSnapshot(el.dataset.at);
+      if (!d) throw new Error('kopian saknas');
+      await snapshot('Före återställning');
+      data = migrate(d); data.active = null; data.timer = null;
+      await saveNow(); toast('Kopia återställd'); go('today');
+    } catch (e) { toast('Kunde inte återställa: ' + e.message); }
+  },
   export: () => exportData(false),
   'export-photos': () => exportData(true),
   csv: () => { download(`jarnkoll-${dayKey(new Date())}.csv`, '﻿' + toCSV(data.workouts), 'text/csv'); },
@@ -1084,6 +1125,7 @@ async function importData(file) {
     const j = JSON.parse(await file.text());
     if (j.app !== 'jarnkoll' || !j.data || !Array.isArray(j.data.workouts)) throw new Error('fel format');
     if (!confirm(`Ersätta all nuvarande data med backupen från ${new Date(j.exportedAt).toLocaleDateString('sv-SE')} (${j.data.workouts.length} pass)?`)) return;
+    await snapshot('Före återställning');
     data = migrate(j.data);
     if (Array.isArray(j.photos)) {
       for (const p of j.photos) {
@@ -1097,13 +1139,7 @@ async function importData(file) {
   } catch (e) { toast('Kunde inte läsa filen: ' + e.message); }
 }
 
-function migrate(d) {
-  const b = blank();
-  const out = { ...b, ...d, settings: { ...b.settings, ...(d.settings || {}) }, meta: { ...b.meta, ...(d.meta || {}) } };
-  out.settings.lifts = { ...b.settings.lifts, ...(d.settings?.lifts || {}) };
-  out.settings.rest = { ...b.settings.rest, ...(d.settings?.rest || {}) };
-  return out;
-}
+function migrate(d) { return migrateData(d); }
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', ev => {
@@ -1171,11 +1207,15 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------------------------------------------------------------- boot
 async function boot() {
-  const d = await loadData();
-  data = d ? migrate(d) : blank();
+  const loaded = await loadData();
+  try { data = loaded.data ? migrate(loaded.data) : blank(); }
+  catch (e) { data = blank(); ui.saveError = 'Kunde inte läsa sparad data: ' + e.message; }
+  if (loaded.source === 'reserv') ui.saveError = 'Läste data från nödkopian – databasen svarade inte. Exportera en backup.';
   photos = await allPhotos();
   if (data.active) view = 'workout';
   render();
+  paintSaveBanner();
+  if (data.meta.onboarded && (!data.meta.lastSnapshot || Date.now() - new Date(data.meta.lastSnapshot) > 864e5)) snapshot('Daglig');
   if (data.active) keepAwake(true);
   tick = setInterval(updateTimer, 250);
   syncHealth();

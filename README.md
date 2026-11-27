@@ -27,4 +27,4 @@ npm run android   # build + cap sync android
 
 Vågens protokoll (MiBeacon v5, AES-CCM) följer det öppna biblioteket [xiaomi-ble](https://github.com/Bluetooth-Devices/xiaomi-ble) (MIT).
 
-Signeringsnyckeln i `android/app/jarnkoll.keystore` är en enkel nyckel för personligt bruk så att nya versioner kan installeras ovanpå gamla.
+APK:n signeras med en nyckel som bara finns som GitHub-hemligheter (`JK_KEYSTORE_BASE64`, `JK_KEYSTORE_PASSWORD`). Utan dem stoppas bygget.
