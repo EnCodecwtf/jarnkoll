@@ -1,8 +1,13 @@
 // Funktioner som bara finns i Android-appen (Capacitor): Health Connect och
 // riktiga notiser för vilotimern. I webbversionen gör allt här ingenting.
-const C = window.Capacitor;
-export const isNative = !!(C && typeof C.isNativePlatform === 'function' && C.isNativePlatform());
-const plugin = name => (isNative && C.Plugins && C.Plugins[name]) || null;
+import { Capacitor, registerPlugin } from './vendor/capacitor-core.js';
+
+export const isNative = Capacitor.isNativePlatform();
+// Pluginen måste registreras i JS – annars når appen aldrig den inbyggda koden.
+const PLUGINS = isNative ? { Health: registerPlugin('Health'), LocalNotifications: registerPlugin('LocalNotifications') } : {};
+const plugin = name => PLUGINS[name] || null;
+export let lastError = null;
+const fail = (where, e) => { lastError = `${where}: ${e && (e.message || e.errorMessage || e)}`; console.error(lastError); };
 
 const READ = ['weight', 'bodyFat'];
 
@@ -11,10 +16,10 @@ export async function healthStatus() {
   if (!H) return 'web';
   try {
     const a = await H.isAvailable();
-    if (!a.available) return 'unavailable';
+    if (!a.available) { lastError = 'Health Connect: ' + (a.reason || 'inte tillgängligt'); return 'unavailable'; }
     const s = await H.checkAuthorization({ read: READ });
     return s.readAuthorized.includes('weight') ? 'ok' : 'notconnected';
-  } catch { return 'unavailable'; }
+  } catch (e) { fail('Health Connect-status', e); return 'unavailable'; }
 }
 
 export async function healthConnect() {
@@ -36,7 +41,7 @@ export async function healthRead(since) {
   const range = { startDate: new Date(since).toISOString(), endDate: new Date().toISOString(), limit: 1000, ascending: true };
   const { samples: ws } = await H.readSamples({ dataType: 'weight', ...range });
   let fats = [];
-  try { fats = (await H.readSamples({ dataType: 'bodyFat', ...range })).samples || []; } catch { /* ingen behörighet för fett */ }
+  try { fats = (await H.readSamples({ dataType: 'bodyFat', ...range })).samples || []; } catch (e) { fail('Fettprocent', e); }
   return (ws || []).map(w => {
     const t = new Date(w.startDate).getTime();
     const f = fats.find(x => Math.abs(new Date(x.startDate).getTime() - t) < 5 * 60000);

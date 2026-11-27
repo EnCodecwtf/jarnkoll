@@ -4,7 +4,7 @@ import {
   nextDay, uid, toCSV, dayKey, entrySuccess, roundTo,
 } from './logic.js';
 import { scanSupport, startScan } from './scale.js';
-import { isNative, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest } from './native.js';
+import { isNative, lastError, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest } from './native.js';
 import { loadData, saveData, putPhoto, deletePhoto, allPhotos, clearAll, requestPersist } from './db.js';
 
 // ---------------------------------------------------------------- state
@@ -598,10 +598,11 @@ function renderHealth() {
     <h3>Automatisk vägning</h3>
     ${st === 'ok' ? `<p class="small">✓ Kopplad till Health Connect. Kliv på vågen – vikten dyker upp här av sig själv${last ? ` (senast hämtat ${last})` : ''}.</p>
       <button class="btn" data-act="health-sync">Hämta nu</button> <button class="btn ghost" data-act="health-settings">Behörigheter</button>` :
-    st === 'unavailable' ? `<p class="small warn">Health Connect finns inte på telefonen. Installera <b>Health Connect</b> från Play Butik (ingår från Android 14).</p>` :
+    st === 'unavailable' ? `<p class="small warn">Health Connect kunde inte nås. Finns det inte på telefonen: installera <b>Health Connect</b> från Play Butik (ingår från Android 14).</p><button class="btn" data-act="health-sync">Försök igen</button>` :
     st === 'checking' ? `<p class="muted small">Kontrollerar Health Connect…</p>` :
     `<p class="small">Låt Järnkoll läsa <b>vikt och fettprocent</b> från Health Connect. Inget skrivs tillbaka och inget lämnar telefonen.</p>
       <button class="btn primary big" data-act="health-connect">Koppla Health Connect</button>`}
+    ${lastError ? `<p class="muted small">Teknisk info: ${esc(lastError)}</p>` : ''}
     <details><summary class="small">Så kommer vågen in i Health Connect</summary>
       <ol class="small">
         <li>Installera <b>ScaleLauncher</b> (F-Droid) och följ dess guide för Xiaomi S400. Xiaomi Home behövs bara en gång för att hämta vågens nyckel.</li>
@@ -624,9 +625,10 @@ async function syncHealth(manual = false) {
     for (const r of rows) if (!have.has(r.extId)) { data.weights.push({ id: uid(), ...r }); added++; }
     data.meta.healthSyncAt = new Date().toISOString();
     save();
+    if (!rows.length && manual) { toast('Health Connect har inga vägningar senaste 30 dagarna – kolla att ScaleLauncher skriver dit'); return render(); }
     if (added || manual) toast(added ? `${added} ny${added > 1 ? 'a' : ''} vägning${added > 1 ? 'ar' : ''} från vågen` : 'Inga nya vägningar');
     if (added || view === 'body') render();
-  } catch (e) { if (manual) toast('Kunde inte läsa Health Connect'); }
+  } catch (e) { ui.healthErr = String(e && (e.message || e)); if (manual) toast('Kunde inte läsa Health Connect: ' + ui.healthErr); if (view === 'body') render(); }
 }
 
 function renderScale() {
