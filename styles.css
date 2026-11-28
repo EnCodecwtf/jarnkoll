@@ -209,3 +209,17 @@ details summary { cursor: pointer; color: var(--info); margin: 8px 0; }
 .wd i { display: block; width: 100%; max-width: 22px; background: var(--line); border-radius: 4px; }
 .wd.ok i { background: var(--ok); }
 .save-banner { position: sticky; top: 0; z-index: 60; background: var(--fail); color: #fff; padding: 10px 16px; font-weight: 600; font-size: .9rem; }
+.coach { border-left: 4px solid var(--accent); }
+.coach.celebrate { border-left-color: var(--ok); }
+.coach.guide { border-left-color: var(--info); }
+.coach.soft { border-left-width: 3px; padding: 12px 14px; }
+.coach-head { display: flex; gap: 12px; align-items: flex-start; }
+.coach-head h3 { margin: 0; } .coach-head p { margin: 2px 0 0; }
+.coach-av { font-size: 1.6rem; line-height: 1; flex: none; width: 2.2rem; height: 2.2rem; display: grid; place-items: center; background: var(--card2); border-radius: 50%; }
+.coach > p { margin: 10px 0 6px; }
+.tip { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.tip p { margin: 6px 0 0; }
+.tmsg { white-space: pre-line; }
+/* Inte alla reps = neutral orange, inte rött (rött är bara för radering) */
+.set.fail { background: var(--warn); border-color: var(--warn); color: #1a1206; }
+.fail { color: var(--warn); }

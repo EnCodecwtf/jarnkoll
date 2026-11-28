@@ -60,6 +60,8 @@ export function defaultSettings() {
     scaleMac: '',
     scaleKey: '',
     scaleAuto: true,
+    coach: true,
+    coachTips: true,
     stepGoal: 10000,
     stepEvery: 1000,
     stepVoice: true,
@@ -303,39 +305,13 @@ export function checks({ settings, workouts, manual, weights, measures, photos, 
   const last = f[f.length - 1];
   const daysSince = last ? Math.floor((now - new Date(last.finishedAt)) / 864e5) : null;
 
-  if (last && daysSince >= 14) {
-    out.push({ id: 'timeoff', level: 'warn', title: `${daysSince} dagar sedan senaste passet`,
-      text: daysSince >= 28 ? 'Välkommen tillbaka! Efter så lång tid är det klokt att sänka vikterna ca 20 % och bygga upp igen.' : 'Välkommen tillbaka! Sänk gärna vikterna ca 10 % första passet.',
-      action: { type: 'reduce', pct: daysSince >= 28 ? 20 : 10, label: `Sänk alla vikter ${daysSince >= 28 ? 20 : 10} %` } });
-  }
-
   for (const id of Object.keys(MAIN)) {
     const st = state[id];
-    if (st.fails === settings.deloadAfter - 1 && st.fails > 0) {
-      out.push({ id: 'fail-' + id, level: 'info', title: `${MAIN[id].name}: ${st.fails} missade pass i rad`,
-        text: `Klarar du inte ${fmtKg(st.weight)} kg nästa gång sänks vikten ${settings.deloadPct} %. Det är helt normalt – sov och ät ordentligt inför passet.` });
-    }
-    if (st.deloads >= 2 && settings.lifts[id].scheme === '5x5') {
-      out.push({ id: 'scheme-' + id, level: 'info', title: `${MAIN[id].name}: dags att byta till 3x5?`,
-        text: `Du har sänkt vikten ${st.deloads} gånger. Färre set per pass låter dig fortsätta öka.`,
-        action: { type: 'scheme', lift: id, scheme: '3x5', label: 'Byt till 3x5' } });
-    } else if (st.deloads >= 3 && settings.lifts[id].scheme === '3x5') {
-      out.push({ id: 'scheme3-' + id, level: 'info', title: `${MAIN[id].name}: prova 3x3?`,
-        text: 'Linjär progression börjar ta slut. Byt till 3x3 eller till mindre ökningar (1,25 kg).',
+    if (st.deloads >= 2 && settings.lifts[id].scheme === '3x5') {
+      out.push({ id: 'scheme3-' + id, level: 'info', title: `${MAIN[id].name}: nästa steg`,
+        text: 'Linjär progression börjar ta slut – helt normalt. Byt till 3x3 eller till mindre ökningar (1,25 kg).',
         action: { type: 'scheme', lift: id, scheme: '3x3', label: 'Byt till 3x3' } });
     }
-  }
-
-  // Stagnation + vikt: frågande, aldrig dömande.
-  const stalled = Object.keys(MAIN).filter(id => state[id].fails >= 2 || (state[id].lastDeloadAt && now - new Date(state[id].lastDeloadAt) < 21 * 864e5));
-  if (stalled.length >= 2) {
-    const tr = trend(dailyWeights(weights));
-    const rate = weeklyRate(tr, now, 3);
-    let text = 'Lyften har stått still några pass. Vanligaste orsakerna är sömn, mat och stress. Hur har det sett ut?';
-    if (settings.foodHints && settings.goal !== 'lose' && rate != null && rate < 0.1) {
-      text += ' Vikten har legat stabil de senaste veckorna – lite mer mat (särskilt protein, ca 1,6 g per kg kroppsvikt) brukar hjälpa.';
-    }
-    out.push({ id: 'stall', level: 'info', title: 'Flera lyft står still', text });
   }
 
   // Kropp

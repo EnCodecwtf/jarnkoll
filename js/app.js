@@ -4,6 +4,7 @@ import {
   nextDay, uid, toCSV, dayKey, entrySuccess, roundTo, walkStepsOn, blankData, migrateData,
 } from './logic.js';
 import { scanSupport, startScan } from './scale.js';
+import { coachToday, coachAfterSet, coachSummary, tipOfDay, FOCUS } from './coach.js';
 import { isNative, lastError, healthStatus, healthConnect, healthRead, openHealthSettings, notifPermission, scheduleRest, cancelRest, stepsAvailable, walkStart, walkStop, walkStatus, walkClearFinished, healthStepsToday } from './native.js';
 import { loadData, saveData, putPhoto, deletePhoto, allPhotos, clearAll, requestPersist, addSnapshot, listSnapshots, getSnapshot } from './db.js';
 
@@ -209,6 +210,7 @@ function renderToday() {
   return `<main class="page">
     <header class="top"><h1>Järnkoll</h1><span class="muted">${now.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' })}</span></header>
     <div class="strip">${strip}</div>
+    ${s.coach !== false ? renderCoach() : ''}
     ${active}
     ${!data.active ? `<section class="card hero">
       <div class="row"><h2>Pass ${type}</h2><span class="pill">${esc(when)}</span></div>
@@ -221,6 +223,20 @@ function renderToday() {
     ${cs.length ? `<h3 class="sect">Koll – så du inte missar något</h3>${cs.map(renderCheck).join('')}` : `<section class="card soft"><p>✓ Allt under kontroll. Inget att tänka på just nu.</p></section>`}
     ${renderMiniStats(f)}
   </main>`;
+}
+
+function renderCoach() {
+  const s = data.settings;
+  const c = coachToday({ settings: s, workouts: data.workouts, manual: data.manual, weights: data.weights, walks: data.walks });
+  const tip = tipOfDay();
+  const showTip = s.coachTips !== false && data.meta.tipHidden !== dayKey(new Date());
+  const icon = { start: '👋', welcome: '🤝', celebrate: '🏆', guide: '🧭', pep: '💪', rest: '🌙' }[c.mood] || '💬';
+  return `<section class="card coach ${c.mood}">
+    <div class="coach-head"><span class="coach-av" aria-hidden="true">${icon}</span><div><span class="muted small">Coach</span><h3>${esc(c.title)}</h3></div></div>
+    <p>${esc(c.text)}</p>
+    ${c.action ? `<button class="btn" data-act="check" data-c='${esc(JSON.stringify(c.action))}'>${esc(c.action.label)}</button>` : ''}
+    ${showTip ? `<div class="tip"><span class="pill">Dagens tips · ${esc(tip.cat)}</span><p class="small">${esc(tip.text)}</p><button class="link small" data-act="tip-hide">Dölj för idag</button></div>` : ''}
+  </section>`;
 }
 
 function renderWalk() {
@@ -317,6 +333,7 @@ function renderWorkout(w, mode) {
       <div class="ttl"><h1>Pass ${w.type}</h1>${elapsed}</div>
       ${mode === 'active' ? `<button class="btn primary" data-act="finish">Klar</button>` : `<button class="btn" data-act="edit-done">Spara</button>`}
     </header>
+    ${mode === 'active' && s.coach !== false ? renderWorkoutCoach(w) : ''}
     ${mainCards}
     ${hasAcc ? `<div class="divider"><span>Extra (valfritt)</span></div>${accCards}` : ''}
     ${mode === 'active' && s.accessories === false ? '' : ''}
@@ -332,6 +349,14 @@ function renderWorkout(w, mode) {
       <button class="btn danger ghost" data-act="delete-workout">Radera passet</button>`}
     <div class="spacer"></div>
   </main>`;
+}
+
+function renderWorkoutCoach(w) {
+  const cur = w.exercises.find(e => e.kind === 'main' && !e.skipped && e.sets.some(x => x.reps == null));
+  if (!cur) return `<section class="card coach soft"><div class="coach-head"><span class="coach-av">🏁</span><div><span class="muted small">Coach</span><p>Huvudlyften klara! ${w.exercises.some(e => e.kind === 'acc') ? 'Extrablocket är valfritt – gör det du orkar.' : 'Tryck Klar när du är färdig.'}</p></div></div></section>`;
+  const tips = FOCUS[cur.id];
+  const tip = tips[(new Date(w.startedAt).getDate()) % tips.length];
+  return `<section class="card coach soft"><div class="coach-head"><span class="coach-av">🎯</span><div><span class="muted small">Coach · fokus i ${esc(liftName(cur.id).toLowerCase())}</span><p>${esc(tip)}</p></div></div></section>`;
 }
 
 function renderExercise(w, e, i, mode) {
@@ -352,7 +377,7 @@ function renderExercise(w, e, i, mode) {
   const a = isAcc ? accState(data.workouts.filter(x => x.id !== w.id), e.id) : null;
   const accHint = isAcc && a?.lastReps ? `<p class="muted small">Förra gången: ${a.lastWeight ? fmtKg(a.lastWeight) + ' kg · ' : ''}${a.lastReps.map(r => r ?? '–').join(', ')}${a.suggestUp ? (def.inc ? ' → dags att öka vikten!' : ' → försök fler reps eller lägg till vikt') : ''}</p>` : (isAcc ? `<p class="muted small">Gör ${def.min}–${def.max} ${def.timed ? 'sekunder' : 'reps'} per set. Klarar du ${def.max} i alla set ökar du ${def.inc ? 'vikten' : 'svårigheten'} nästa gång.</p>` : '');
   const feel = !isAcc && allDone && !e.skipped ? `<div class="feel"><span class="muted small">Hur kändes sista setet?</span>${[['easy', 'Lätt'], ['ok', 'Lagom'], ['max', 'Max']].map(([v, l]) => `<button class="${e.feel === v ? 'on' : ''}" data-act="feel" data-e="${i}" data-v="${v}">${l}</button>`).join('')}</div>` : '';
-  const result = !isAcc && allDone && !e.skipped ? `<p class="result ${ok ? 'ok' : 'fail'}">${ok ? `✓ Klart! Nästa gång: ${fmtKg(e.weight + s.lifts[e.id].inc)} kg` : w.badDay ? 'Missade reps – dålig dag, räknas inte.' : 'Missade reps – samma vikt nästa gång. Helt normalt.'}</p>` : '';
+  const result = !isAcc && allDone && !e.skipped ? `<p class="result ${ok ? 'ok' : 'fail'}">${ok ? `✓ Klart! Nästa gång: ${fmtKg(e.weight + s.lifts[e.id].inc)} kg` : w.badDay ? 'Dålig dag – räknas inte mot dig.' : 'Inte alla reps – samma vikt nästa gång. Helt normalt.'}</p>` : '';
   const showCues = ui.cues[e.id];
   return `<section class="card ex ${e.skipped ? 'skipped' : ''} ${isAcc ? 'acc' : ''}">
     <div class="exhead">
@@ -526,6 +551,7 @@ function renderSummary(id) {
     <section class="card hero">
       <h2>Pass ${w.type} klart</h2>
       <div class="stats inline"><div><b>${mins}</b><span>minuter</span></div><div><b>${Math.round(volume(w)).toLocaleString('sv-SE')}</b><span>kg totalt lyft</span></div><div><b>${finished(data.workouts).length}</b><span>pass totalt</span></div></div>
+      ${s.coach !== false ? `<div class="coach-head"><span class="coach-av">💬</span><p>${esc(coachSummary(w, data.workouts, s, data.manual, data.weights))}</p></div>` : ''}
       <h3>Nästa gång</h3>
       <ul class="lifts">${rows}</ul>
       <p class="muted">Nästa pass: <b>${nt}</b>${nd ? ` – ${nd.offset === 1 ? 'i morgon' : DAY_NAMES[nd.date.getDay()]}` : ''}. Vila, ät och sov gott.</p>
@@ -781,6 +807,11 @@ function renderSettings() {
       <label>Mål<select data-set="goal">${[['strength', 'Bli starkare'], ['gain', 'Bygga muskler'], ['lose', 'Gå ner i vikt']].map(([v, l]) => `<option value="${v}" ${s.goal === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     </section>
     <section class="card">
+      <h3>Coach</h3>
+      <label class="switch"><input type="checkbox" data-setb="coach" ${s.coach !== false ? 'checked' : ''}><span>Coachen peppar och guidar på startsidan och under passet</span></label>
+      <label class="switch"><input type="checkbox" data-setb="coachTips" ${s.coachTips !== false ? 'checked' : ''}><span>Dagens tips (sömn, mat, kreatin, teknik …)</span></label>
+    </section>
+    <section class="card">
       <h3>Promenad</h3>
       <div class="grid2">
         <label>Dagsmål (steg)<input inputmode="numeric" data-setn="stepGoal" value="${s.stepGoal}"></label>
@@ -845,12 +876,15 @@ function setReps(w, ei, si, reps) {
   const set = e.sets[si];
   const lastSet = e.sets.every(x => x.reps != null);
   const lastEx = w.exercises.slice(ei + 1).every(x => x.skipped);
-  if (lastSet && lastEx) { data.timer = null; cancelRest(); render(); return; }
+  if (lastSet && lastEx) { data.timer = null; cancelRest(); render(); if (s.coach !== false) { const b = computeState(s, data.workouts.filter(x => x.id !== w.id), data.manual)[e.id]; const m = coachAfterSet(e, si, b ? b.best : null, e.kind === 'main' ? e.weight + s.lifts[e.id].inc : null); if (m) toast(m); } return; }
   let sec = restFor(s, set, e.kind), msg;
+  const before = computeState(s, data.workouts.filter(x => x.id !== w.id), data.manual)[e.id];
+  const coachMsg = s.coach !== false ? coachAfterSet(e, si, before ? before.best : null, e.kind === 'main' ? e.weight + s.lifts[e.id].inc : null) : null;
   if (e.kind === 'acc') msg = 'Vila – nästa set när du är redo';
-  else if (set.reps < set.target) msg = `Missade reps – vila ${Math.round(s.rest.fail / 60)} min`;
+  else if (set.reps < set.target) msg = `Inte alla reps – vila ${Math.round(s.rest.fail / 60)} min`;
   else msg = `Lätt? Vila ${fmtTime(s.rest.easy)}. Tungt? Ta ${fmtTime(s.rest.hard)}.`;
   if (lastSet) msg = 'Nästa övning: ' + liftName(w.exercises.slice(ei + 1).find(x => !x.skipped)?.id) + ' – ' + msg;
+  if (coachMsg) msg = coachMsg + '\n' + msg;
   startTimer(sec, msg);
 }
 
@@ -988,6 +1022,7 @@ const handlers = {
     const a = JSON.parse(el.dataset.c);
     if (a.type === 'goto') go(a.view);
     else if (a.type === 'backup') exportData(false);
+    else if (a.type === 'inc') { data.settings.lifts[a.lift].inc = a.inc; save(); toast(`${liftName(a.lift)}: ökar nu med ${fmtKg(a.inc)} kg`); render(); }
     else if (a.type === 'scheme') { data.settings.lifts[a.lift].scheme = a.scheme; save(); toast(`${liftName(a.lift)}: ${a.scheme}`); render(); }
     else if (a.type === 'reduce') {
       const st = computeState(data.settings, data.workouts, data.manual);
@@ -1058,6 +1093,7 @@ const handlers = {
     } catch (e) { toast(e.message || 'Kunde inte starta'); }
   },
   'walk-stop': async () => { await walkStop(); setTimeout(pollWalk, 600); toast('Promenad sparad'); },
+  'tip-hide': () => { data.meta.tipHidden = dayKey(new Date()); save(); render(); },
   'scale-stop': () => { if (ui.scaleStop) ui.scaleStop(); ui.scaleStop = null; ui.scale = null; render(); },
   notif: async () => {
     if (isNative) { const ok = await notifPermission(); return toast(ok ? 'Notiser på' : 'Notiser nekade – ändra i Androids inställningar'); }

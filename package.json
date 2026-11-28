@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node test/logic.test.mjs && node test/scale.test.mjs",
+    "test": "node test/logic.test.mjs && node test/coach.test.mjs && node test/scale.test.mjs",
     "android": "npm run build && npx cap sync android"
   },
   "dependencies": {

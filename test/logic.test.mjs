@@ -73,7 +73,7 @@ console.log('✓ 7-dagars trend', tr.at(-1).value.toFixed(2), 'takt %/v', rate.t
 // checks: backup + tid ledig
 const cs = L.checks({ settings: s, workouts: W, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: new Date(t.getTime() + 20 * 864e5) });
 const ids = cs.map(c => c.id);
-assert.ok(ids.includes('timeoff') && ids.includes('backup') && ids.includes('weigh') && ids.includes('measure'));
+assert.ok(ids.includes('backup') && ids.includes('weigh') && ids.includes('measure'));
 console.log('✓ koll-listan:', ids.join(', '));
 
 // CSV
@@ -94,20 +94,6 @@ console.log('✓ CSV', csv.split('\n').length, 'rader');
   const ids2 = L.checks({ settings: s2, workouts: W2, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t2 }).map(c => c.id);
   assert.ok(!ids2.includes('scheme3-squat'), 'föreslår inte 3x3 efter bara en sänkning på 3x5');
   console.log('✓ byte av upplägg nollställer sänkningar');
-}
-
-// Stagnation kräver minst 2 missar i rad på minst 2 lyft
-{
-  const s3 = L.defaultSettings();
-  const W3 = []; let t3 = new Date('2027-02-01T17:00:00');
-  const run = (fail) => { const w = L.buildWorkout(s3, W3, {}, 'A', t3); for (const e of w.exercises) for (const x of e.sets) x.reps = (fail.includes(e.id)) ? 3 : x.target; t3 = new Date(t3.getTime() + 2 * 864e5); w.finishedAt = t3.toISOString(); W3.push(w); };
-  run(['squat', 'bench']);
-  let ids = L.checks({ settings: s3, workouts: W3, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t3 }).map(c => c.id);
-  assert.ok(!ids.includes('stall'), 'en miss är inte stagnation');
-  run(['squat', 'bench']);
-  ids = L.checks({ settings: s3, workouts: W3, manual: {}, weights: [], measures: [], photos: [], meta: {}, now: t3 }).map(c => c.id);
-  assert.ok(ids.includes('stall'), 'två missar i rad på två lyft är stagnation');
-  console.log('✓ stagnation kräver 2 missar i rad');
 }
 
 // Migrering av gammal data (v1 utan promenader, ofullständiga inställningar)
